@@ -1,4 +1,4 @@
-# Summary — Days 17–21 (Data, Cleaning, Features, Splitting, Regression)
+# Summary — Days 17–22 (Data, Features, Splitting, Regression, Classification)
 
 Condensed notes for Stage 2 — Machine Learning Engineering.
 
@@ -396,6 +396,107 @@ Cleaned Data → Feature Engineering → Select regression features → Select t
 
 ---
 
+## Day 22 — Classification Fundamentals
+
+**Core idea:** Classification predicts a **discrete class**. Our primary task returns: predict `Churn ∈ {No=0, Yes=1}` from customer features. Models estimate **probabilities**, then a **threshold** converts them into classes.
+
+### Binary, multiclass, multilabel
+| Type | Classes | Example |
+|---|---|---|
+| **Binary** | Two | Churn Yes/No — *our task* |
+| **Multiclass** | More than two, one per observation | Ticket: Billing / Technical / Account |
+| **Multilabel** | Multiple labels per observation | Ticket: Billing + Urgent + Review |
+
+- Model estimates `P(y=1 | X)` — probability of churn given features.
+- Many algorithms output probabilities first, then apply a decision rule for the class.
+
+### Logistic regression (despite the name: classification)
+- Linear regression outputs unrestricted values (`-0.25`, `1.30`) — invalid probabilities.
+- **Sigmoid** squashes any real number into `(0, 1)`:
+```
+z = β₀ + β₁x₁ + ... + βₙxₙ
+σ(z) = 1 / (1 + e^(−z))
+P(Churn=1 | X) = σ(z)
+```
+- Sigmoid reference: `z=-4 → 0.018`, `z=0 → 0.500`, `z=4 → 0.982`.
+- Output is a **probability**, not yet a class.
+
+### Decision thresholds
+```
+ŷ = 1 if P(y=1|X) ≥ threshold  else 0     (default 0.5)
+```
+- Lower threshold (e.g. 0.3) → flags **more** churners (higher recall, more false alarms).
+- Higher threshold → **fewer** flags (higher precision, more missed churners).
+- Threshold is a **business policy**, informed by intervention cost and FP vs FN impact — not always 0.5.
+
+### Confusion matrix
+| | Predicted churn | Predicted no churn |
+|---|---|---|
+| **Actual churn** | True Positive (TP) | False Negative (FN) |
+| **Actual no churn** | False Positive (FP) | True Negative (TN) |
+
+- **TP** correctly flagged churner · **TN** correctly cleared stayer.
+- **FP** false alarm (stayed, predicted churn) · **FN** missed churner (left, predicted stay).
+- In churn, **FN** is costly — we miss customers who actually leave.
+
+### Evaluation metrics
+| Metric | Formula | Business meaning |
+|---|---|---|
+| **Accuracy** | `(TP+TN) / total` | Overall correctness — **misleading under imbalance** |
+| **Precision** | `TP / (TP+FP)` | Reliability of churn alerts (fewer false alarms) |
+| **Recall** | `TP / (TP+FN)` | Fraction of actual churners detected |
+| **F1** | `2·(P·R)/(P+R)` | Harmonic balance of precision & recall |
+
+- A model predicting "No churn" always can score ~90% accuracy but detect **zero** churners — hence precision/recall/F1.
+- For churn, watch **recall** and **F1**; the best metric depends on missed-churner cost vs intervention cost.
+
+### Implementation (this repo)
+- `src/churn_ml/classification/__init__.py`, `src/churn_ml/classification/train.py`:
+  - `TARGET = "Churn"`; baseline `FEATURES = ["tenure", "MonthlyCharges", "service_count"]` (numerical only).
+  - `train_classification_model(df)` — trains `LogisticRegression`, returns `(model, metrics, probabilities)`.
+  - Metrics: `accuracy`, `precision`, `recall`, `f1` via Scikit-learn, plus `confusion_matrix` and `classification_report`.
+  - `probabilities = model.predict_proba(X_test)[:, 1]` → class-1 (churn) probability; `predict()` applies default ~0.5 threshold.
+- `tests/unit/test_classification.py` — model trains, all four metrics present, `len(probabilities) == 20`, probabilities ∈ [0, 1].
+- Commands: `uv run python -m churn_ml.classification.train`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`.
+- **Design note:** numerical-only learning baseline; encoding/imputation/full pipeline deferred to Day 30. The classifier uses its **own** split and its own target/metrics.
+
+### Architecture decision: threshold = business policy
+Separate three concerns so policy can change **without retraining**:
+1. Model probability estimation.
+2. Decision-threshold configuration.
+3. Business action / retention workflow.
+
+### Key concepts
+| Concept | Mastery requirement |
+|---|---|
+| Binary classification | Explain two-class prediction |
+| Multiclass classification | Explain >2 classes |
+| Logistic regression | Purpose and probability output |
+| Sigmoid | Converts reals to probabilities |
+| Probability vs class | Distinguish score from decision |
+| Threshold | How probabilities become classes |
+| Confusion matrix | Identify TP, TN, FP, FN |
+| Precision | Impact of false positives |
+| Recall | Impact of false negatives |
+| F1-score | Precision/recall balance |
+
+### Knowledge check answers
+1. Logistic regression predicts → **a probability for a class**.
+2. False negative → **customer churns but model predicts no churn**.
+3. Lower threshold → **usually more customers predicted to churn**.
+4. Proportion of actual churners identified → **recall**.
+5. Accuracy misleading because → **a model can predict the majority class and still score high**.
+
+### Architecture after Day 22
+```
+Customer Data → Feature Engineering → Select X/y → Stratified Train/Test Split
+    → LogisticRegression.fit (train) → Predict probabilities
+    → Apply decision threshold → Predicted classes
+    → Confusion matrix vs actual → Accuracy, Precision, Recall, F1
+```
+
+---
+
 ## Key takeaways
 1. **Data quality > model complexity.**
 2. **Separate responsibilities:** loading, cleaning, validation, feature creation, splitting, and (later) preprocessing pipelines.
@@ -406,4 +507,5 @@ Cleaned Data → Feature Engineering → Select regression features → Select t
 7. **Respect data structure** — group related records, keep time-ordered data chronological.
 8. **Regression vs classification** — continuous target vs class; metrics and target differ per task.
 9. **Evaluate with the right lens** — MAE/RMSE for dollar error, R² for variance explained; baseline first, then improve.
-10. **Test and document** — unit tests for transformations; reports from real results.
+10. **Classification: probability then threshold.** Accuracy misleads under imbalance — track precision, recall, F1; treat the threshold as business policy.
+11. **Test and document** — unit tests for transformations; reports from real results.
