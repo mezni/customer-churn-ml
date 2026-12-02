@@ -1,4 +1,4 @@
-# Summary — Days 17–22 (Data, Features, Splitting, Regression, Classification)
+# Summary — Days 17–23 (Data, Features, Splitting, Regression, Classification, Trees)
 
 Condensed notes for Stage 2 — Machine Learning Engineering.
 
@@ -497,6 +497,141 @@ Customer Data → Feature Engineering → Select X/y → Stratified Train/Test S
 
 ---
 
+## Day 23 — Decision Trees
+
+**Core idea:** A decision tree learns a sequence of **if/else rules** that partition customers into progressively purer churn groups. It is intuitive and captures non-linear patterns, but **overfits easily** without constraints.
+
+### Tree terminology
+| Component | Meaning |
+|---|---|
+| **Root node** | First node; holds the full training population |
+| **Decision node** | Node where the data is split |
+| **Branch** | Outcome of a decision |
+| **Leaf node** | Terminal node producing the prediction |
+| **Depth** | Edges from root to node |
+| **Split** | Division of observations on a feature condition |
+
+- Example rules: `tenure ≤ 12?` → `contract = month-to-month?` → high/low churn risk.
+- Works for both classification (`DecisionTreeClassifier`) and regression (`DecisionTreeRegressor`).
+
+### How it learns: impurity + information gain
+The algorithm tries feature/threshold splits and picks the one that best separates classes.
+
+**Gini impurity** — class mixing within a group:
+```
+Gini = 1 − Σ pᵢ²
+```
+- Binary range: `0` = pure (all one class), `0.5` = evenly mixed (max).
+- Pure example (10 churn / 0 stay): `Gini = 0`; balanced (5/5): `Gini = 0.5`.
+
+**Entropy** — uncertainty from information theory:
+```
+Entropy = −Σ pᵢ log₂(pᵢ)
+```
+| Property | Gini | Entropy |
+|---|---|---|
+| Pure group | 0 | 0 |
+| Balanced binary | 0.5 | 1 |
+| Computation | Simpler | Uses logs |
+| Common use | CART default | Information gain |
+
+**Information gain** — uncertainty reduction from a split:
+```
+IG = Entropy(parent) − WeightedEntropy(children)
+E_children = (N_L/N)·E_L + (N_R/N)·E_R
+```
+- Example: parent entropy 1.0, two children ~0.722 → `IG ≈ 0.278` bits.
+- Higher IG = better split. Gini trees use impurity reduction (same underlying idea).
+- Process repeats on child nodes until a stopping condition is met.
+
+### Controlling overfitting
+An unrestricted tree can memorize training data (great train score, poor test score).
+| Hyperparameter | Purpose |
+|---|---|
+| `max_depth` | Maximum tree depth |
+| `min_samples_split` | Minimum samples to split a node |
+| `min_samples_leaf` | Minimum samples per leaf |
+| `max_leaf_nodes` | Max number of leaves |
+| `criterion` | `gini` or `entropy` |
+| `ccp_alpha` | Cost-complexity pruning strength |
+
+- **Pruning:** larger `ccp_alpha` removes branches that add complexity without generalizing.
+- **Underfit** = poor train + poor test; **good fit** = good train + good test; **overfit** = very good train + poor test.
+- Goal is **generalization**, not maximum training accuracy. Systematic tuning arrives Day 29.
+
+### Scaling vs encoding
+- Trees split on **thresholds**, so feature scaling is generally **unnecessary** (ordering/partitions unchanged).
+- Categorical features still need **numeric encoding** for Scikit-learn.
+- Architectural point: **scaling is algorithm-dependent; encoding is still required.**
+
+### Implementation (this repo)
+- `src/churn_ml/classification/decision_tree.py` — `train_decision_tree(df)`:
+  - Same `FEATURES = ["tenure", "MonthlyCharges", "service_count"]`, `TARGET = "Churn"` as Day 22.
+  - Baseline estimator:
+    ```python
+    DecisionTreeClassifier(
+        criterion="gini",
+        max_depth=5,
+        min_samples_split=20,
+        min_samples_leaf=10,
+        random_state=42,
+    )
+    ```
+  - Reports train/test accuracy, precision, recall, F1, confusion matrix, `feature_importances_`, and `export_text` rules.
+- `tests/unit/test_decision_tree.py` — tree trains, 3 feature importances, metrics present.
+- Commands: `uv run python -m churn_ml.classification.decision_tree`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`.
+- **Fair comparison:** same observations, same train/test split, same metrics as logistic regression.
+
+### Feature importance caveats
+- `model.feature_importances_` = aggregated impurity reduction per feature.
+- **Not causality**; correlated features share/distort importance; impurity-based scores can favor high-cardinality features; low importance ≠ no business value.
+
+### Decision Tree vs Logistic Regression
+| Characteristic | Logistic Regression | Decision Tree |
+|---|---|---|
+| Boundary | Linear | Rule-based partitions |
+| Scaling | Often beneficial | Generally unnecessary |
+| Non-linear patterns | Needs transformations | Learns natively |
+| Interpretability | Coefficients / odds ratios | Decision rules |
+| Overfitting risk | Depends on regularization | High without constraints |
+| Output | Class probabilities | Class probabilities |
+| Main controls | Regularization strength | Depth, splits, leaf size, pruning |
+
+- **Never select a model on training accuracy alone.** Example: LR 80/79 (train/test) vs tree 99/74 → tree is memorizing.
+- Rigorous comparison requires identical partitions and equivalent preprocessing (centralized in Day 30 pipelines).
+
+### Key concepts
+| Concept | Mastery requirement |
+|---|---|
+| Tree architecture | Root, decision, branch, leaf |
+| Gini impurity | Measures class mixing |
+| Entropy | Measures uncertainty |
+| Information gain | Uncertainty reduction after split |
+| Feature selection | Choose split with best purity gain |
+| Overfitting / pruning | Constrain complexity, generalize |
+| Feature importance | Impurity reduction, not causation |
+| Tree vs Logistic | Tradeoffs in interpretability and fit |
+
+### Knowledge check answers
+1. Root node → **contains the initial dataset before the first split**.
+2. Gini impurity → **how mixed the classes are within a group**.
+3. Information gain → **reduction in uncertainty after a split**.
+4. Depth limit → **`max_depth`**.
+5. Unrestricted tree overfits → **creates overly specific rules that memorize training observations**.
+
+### Architecture after Day 23
+```
+Cleaned Data → Feature Engineering → Select X/y → Stratified Train/Test Split
+    ├── LogisticRegression → predictions ─┐
+    └── DecisionTree       → predictions ─┤
+                                          ▼
+                         Evaluate (train & test): accuracy, precision, recall, F1
+                                          ▼
+                                Select candidate model
+```
+
+---
+
 ## Key takeaways
 1. **Data quality > model complexity.**
 2. **Separate responsibilities:** loading, cleaning, validation, feature creation, splitting, and (later) preprocessing pipelines.
@@ -508,4 +643,5 @@ Customer Data → Feature Engineering → Select X/y → Stratified Train/Test S
 8. **Regression vs classification** — continuous target vs class; metrics and target differ per task.
 9. **Evaluate with the right lens** — MAE/RMSE for dollar error, R² for variance explained; baseline first, then improve.
 10. **Classification: probability then threshold.** Accuracy misleads under imbalance — track precision, recall, F1; treat the threshold as business policy.
-11. **Test and document** — unit tests for transformations; reports from real results.
+11. **Decision trees trade interpretability for overfitting risk.** Constrain depth/leaf size and prune; judge by test performance, never training accuracy alone.
+12. **Test and document** — unit tests for transformations; reports from real results.
