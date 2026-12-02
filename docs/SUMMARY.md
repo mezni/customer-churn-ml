@@ -1,6 +1,6 @@
-# Summary — Days 17–19 (Data Collection, Cleaning, Feature Engineering)
+# Summary — Days 17–20 (Data Collection, Cleaning, Feature Engineering, Splitting)
 
-Condensed notes for Stage 2 — Machine Learning Engineering. Day 20 (data splitting) is previewed at the end.
+Condensed notes for Stage 2 — Machine Learning Engineering.
 
 ---
 
@@ -173,24 +173,127 @@ Inspect schema → Missing values → Duplicates → Data types → Invalid valu
 
 ---
 
-## Day 20 preview — Training and Test Data
-Topics: why split; train/validation/test; holdout; random vs **stratified** sampling; cross-validation; leakage prevention; random seeds/reproducibility; `train_test_split`; dataset preparation pipeline.
+## Day 20 — Training and Test Data
 
-**Milestone:** After Day 20 the dataset is properly prepared → begin actual ML algorithms on Day 21.
+**Core idea:** We cannot know if a model generalizes unless we test it on data it has never seen. Split *before* any learned preprocessing, and reserve unseen data for final evaluation.
 
-### Architecture target (where preprocessing fits)
+### Why split
+- **Generalization** = performance on new, unseen customers, not memorized ones.
+- A model that only performs well on its training data has not learned to predict churn.
+
+### Training, validation, test datasets
+| Dataset | Typical use | Purpose |
+|---|---|---|
+| **Training** | Learn model parameters | Fit the model |
+| **Validation** | Compare models, tune hyperparameters/features | Development decisions |
+| **Test** | Final evaluation on unseen data | Independent estimate of generalization |
+
+**Rule:** Repeatedly evaluating on the test set leaks it into development. Use it *once*, at the end.
+
+### Our strategy: 80% development / 20% test
+- **80% development** — training + **5-fold cross-validation** for model selection.
+- **20% final test** — held out until the final evaluation.
+- More efficient than a separate validation set at our dataset size.
+
+### Random sampling with `train_test_split`
+```python
+from sklearn.model_selection import train_test_split
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.20, random_state=42, stratify=y
+)
 ```
-Raw → Clean → Feature Creation → Train/Val/Test Split
-    → Fit preprocessing on TRAIN only → Transform train/val/test → Train model
+| Parameter | Meaning |
+|---|---|
+| `X`, `y` | Features / target labels |
+| `test_size=0.20` | 20% reserved for testing |
+| `random_state=42` | Reproducible split (42 is arbitrary) |
+| `stratify=y` | Preserve class proportions |
+
+### Stratified sampling
+- Churn is imbalanced (most customers do **not** churn).
+- Without `stratify=y`, a small test set may contain too few churn examples → unreliable evaluation.
+- `stratify=y` keeps approximately the same churn/non-churn ratio in train and test.
+
+### Data leakage (critical)
+- **Definition:** information not legitimately available at training time becomes accessible to the model.
+- **Wrong flow:** scale/encode on the *full* dataset → then split. The scaler's mean/std already saw the test set.
+- **Correct flow:**
+```
+Split first → fit transformations on TRAIN only → apply to test → train → evaluate
+```
+- Never use test labels to train or tune. Full preprocessing pipeline arrives on **Day 30**.
+
+### Cross-validation fundamentals
+- A single train/validation split can be lucky/unlucky; CV measures stability.
+- **5-fold:** split development data into 5 folds → train on 4, validate on 1 → repeat 5× → average the scores.
+- `KFold` vs `StratifiedKFold`:
+
+| Method | Purpose |
+|---|---|
+| `KFold` | Folds without preserving class proportions |
+| `StratifiedKFold` | Preserves class proportions (use for churn) |
+
+```python
+from sklearn.model_selection import StratifiedKFold
+
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+```
+
+### Other splitting strategies
+- **Group splitting** — one customer with multiple records must not appear in both train and test (prevents duplicate leakage).
+- **Temporal splitting** — train on older data, test on newer data. Do **not** randomly split time-dependent data (future info could influence past predictions).
+
+### Implementation (this repo)
+- `src/churn_ml/data/splitting.py` — `split_dataset(df, test_size=0.20, random_state=42)`:
+  - Requires a `Churn` column; drops `Churn` and `customerID` from `X`.
+  - Maps target `No→0, Yes→1`; raises on invalid/ single-class targets.
+  - Validates `0 < test_size < 1`; splits with `stratify=y` and a fixed `random_state`.
+- `src/churn_ml/data/run_splitting.py` — reads cleaned CSV, creates deterministic features, splits, saves:
+  - `data/processed/splits/train.csv`
+  - `data/processed/splits/test.csv`
+- `tests/unit/test_splitting.py` — checks shapes (80/20), `customerID` removed, target mapped to `{0,1}`.
+- Commands: `uv run pytest`, then `uv run python -m churn_ml.data.run_splitting`.
+- **Only** deterministic features are created here — no fitted encoder/scaler/imputer (those belong in the Day 30 training pipeline).
+
+### Key concepts
+| Concept | What to understand |
+|---|---|
+| Generalization | Performance on unseen data |
+| Training set | Learns model parameters |
+| Validation | Development decisions |
+| Test set | Independent final evaluation |
+| Random state | Reproducible random operations |
+| Stratification | Preserve class proportions |
+| Cross-validation | Evaluate across multiple folds |
+| Data leakage | Unintended access to unavailable info |
+| Group split | Keep related observations together |
+| Temporal split | Respect chronological order |
+
+### Knowledge check answers
+1. Keep a test set → **evaluate performance on unseen data**.
+2. Preserve churn proportions → **`stratify=y`**.
+3. Fit `StandardScaler` → **using training data only**.
+4. Random splitting bad for time data → **future info can influence past predictions**.
+
+### Architecture after Day 20
+```
+Raw → Clean → Feature Engineering → Separate X/y → Stratified Split
+    → Development 80% (5-fold CV → model selection → training) → Final model
+    → Test 20% (held out) → Final evaluation
 ```
 On **Day 30**: combine `ColumnTransformer` + `Pipeline` + `OneHotEncoder` + `StandardScaler` + `SimpleImputer` into one reusable, leakage-safe pipeline.
+
+**Milestone:** Dataset is now properly prepared → begin actual ML algorithms on Day 21.
 
 ---
 
 ## Key takeaways
 1. **Data quality > model complexity.**
-2. **Separate responsibilities:** loading, cleaning, validation, feature creation, and (later) preprocessing pipelines.
+2. **Separate responsibilities:** loading, cleaning, validation, feature creation, splitting, and (later) preprocessing pipelines.
 3. **Preserve raw data**; write outputs to `data/interim/` and `data/processed/`.
 4. **Investigate before deleting/altering** — missing values, duplicates, outliers.
-5. **Prevent leakage** — fit transformations on training data only; use only prediction-time-available features.
-6. **Test and document** — unit tests for transformations; reports from real results.
+5. **Split before fitting anything learned.** Fit transformations on training data only; never tune or train on test data.
+6. **Stratify classification splits** and use `random_state` for reproducibility.
+7. **Respect data structure** — group related records, keep time-ordered data chronological.
+8. **Test and document** — unit tests for transformations; reports from real results.
