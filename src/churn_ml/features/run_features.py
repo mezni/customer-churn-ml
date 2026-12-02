@@ -7,7 +7,6 @@ from churn_ml.features.engineering import (
     prepare_features_and_target,
 )
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 INPUT_PATH = PROJECT_ROOT / "data" / "interim" / "telco_customer_cleaned.csv"

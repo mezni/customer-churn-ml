@@ -1,6 +1,5 @@
 import pandas as pd
 
-
 SERVICE_COLUMNS = [
     "PhoneService",
     "MultipleLines",

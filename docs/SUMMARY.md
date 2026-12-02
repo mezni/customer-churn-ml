@@ -1,4 +1,4 @@
-# Summary — Days 17–20 (Data Collection, Cleaning, Feature Engineering, Splitting)
+# Summary — Days 17–21 (Data, Cleaning, Features, Splitting, Regression)
 
 Condensed notes for Stage 2 — Machine Learning Engineering.
 
@@ -288,6 +288,114 @@ On **Day 30**: combine `ColumnTransformer` + `Pipeline` + `OneHotEncoder` + `Sta
 
 ---
 
+## Day 21 — Regression Fundamentals
+
+**Core idea:** Regression predicts a **continuous numerical value**; classification predicts a **class**. Same dataset, different target and metrics. Our primary task stays churn classification, but we now add a second task — predicting `MonthlyCharges`.
+
+### Regression vs classification
+| | Regression | Classification |
+|---|---|---|
+| Predicts | Numerical value | Category/class |
+| Example | `MonthlyCharges = $82.50` | `Churn = Yes` |
+| Target here | `MonthlyCharges` | `Churn` |
+
+Supervised learning gives historical `X` (features) and known `y` (outcomes); the model learns `ŷ = f(X)`.
+
+### Linear regression
+Simple linear regression (one feature):
+```
+y = β₀ + β₁x + ε        →        ŷ = β₀ + β₁x
+```
+| Symbol | Meaning |
+|---|---|
+| `y` / `ŷ` | Actual / predicted target |
+| `β₀` | **Intercept** — prediction when all features are 0 |
+| `β₁` | **Coefficient** — expected change in `ŷ` for a 1-unit feature increase (others held constant) |
+| `ε` | Error term |
+
+- Example (illustrative, not trained): `ŷ = 30 + 12·service_count` → 5 services → **$90**.
+- Coefficient is a model relationship, **not necessarily causal**.
+
+Multiple linear regression:
+```
+ŷ = β₀ + β₁x₁ + β₂x₂ + ... + βₙxₙ
+```
+- Categorical features (Contract, InternetService) must be **encoded numerically** first (Day 30 pipelines).
+
+### How a model learns
+- **Residual** = `y − ŷ`. Positive → under-predicted; negative → over-predicted.
+- **Loss function** measures prediction error; training minimizes it. Example **MSE**:
+```
+MSE = (1/n) Σ (yᵢ − ŷᵢ)²
+```
+- Why square? Signs don't cancel, large errors get penalized more, and it is optimization-friendly.
+- **Ordinary Least Squares (OLS)** finds coefficients minimizing squared residuals. General models use **gradient descent**:
+```
+θ_new = θ_old − α·∇J(θ)
+```
+(`α` = learning rate, `J` = loss, `∇J` = gradient). Training is an optimization problem.
+
+### Evaluation metrics
+| Metric | Formula / meaning | Units | Sensitive to large errors |
+|---|---|---|---|
+| **MAE** | Mean of `|y − ŷ|` | Target units ($) | Less |
+| **MSE** | Mean of `(y − ŷ)²` | Squared units | Yes |
+| **RMSE** | `√MSE` | Target units ($) | Yes |
+| **R²** | `1 − SS_res / SS_tot` | unitless | Depends |
+
+- MAE → "predictions are off by ~$5 on average."
+- RMSE returns to target units; useful for dollar error.
+- R² = fraction of variance explained vs predicting the mean: `1.0` perfect, `0.5` partial, `0.0` = no better than mean, **negative = worse than mean** (possible on test data). It is **not** an accuracy percentage.
+
+### Implementation (this repo)
+- `src/churn_ml/regression/__init__.py`, `src/churn_ml/regression/train.py`:
+  - `TARGET = "MonthlyCharges"`; baseline `FEATURES = ["tenure", "service_count"]` (numerical only).
+  - `train_regression_model(df)` — validates required columns, drops missing rows, needs ≥5 records, does its **own** 80/20 `train_test_split(random_state=42)`, fits `LinearRegression`, returns model + metrics (`mae`, `mse`, `rmse`, `r2`).
+- `main()` — loads cleaned data, calls `create_customer_features()`, prints metrics and `coef_`/`intercept_`.
+- `tests/unit/test_regression.py` — model trains, all four metrics present, MAE/MSE/RMSE non-negative.
+- Commands: `uv run python -m churn_ml.regression.train`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`.
+- **Design note:** intentional learning baseline — numerical-only, no encoder/scaler, simple `dropna()`. The full leakage-safe pipeline is deferred to Day 30. The regression task uses its **own** split and must not reuse the churn target/metrics.
+
+### Limitations of the baseline
+| Limitation | Potential solution |
+|---|---|
+| Too few features | Feature engineering |
+| Non-linear relationships | Trees / other non-linear models |
+| Missing values | Imputation |
+| Categorical features | One-hot encoding |
+| Overfitting | Regularization + validation |
+| Unstable predictions | Cross-validation + better feature selection |
+
+### Key concepts
+| Concept | Mastery question |
+|---|---|
+| Regression | What makes a problem regression? (continuous target) |
+| Linear regression | What does the equation represent? |
+| Coefficient | How does a feature affect predictions? |
+| Intercept | Prediction when all features are zero |
+| Residual | How is prediction error calculated? |
+| MSE | Why square residuals? |
+| MAE | How to interpret average absolute error? |
+| RMSE | Why return to target units? |
+| R² | What does a negative R² mean? |
+| Optimization | How does a model learn its parameters? |
+
+### Knowledge check answers
+1. Regression problem → **predict monthly customer charges**.
+2. Coefficient → **expected change in prediction per one-unit feature increase, others held constant**.
+3. MAE → **average absolute prediction error**.
+4. Negative test R² → **model performs worse than predicting the test target mean**.
+
+### Architecture after Day 21
+```
+Cleaned Data → Feature Engineering → Select regression features → Select target (MonthlyCharges)
+    → Train/Test Split → LinearRegression.fit → Predict → MAE, MSE, RMSE, R² → Evaluate baseline
+```
+
+**Note:** This is a **separate regression branch** from the churn classification pipeline; both share the same cleaned dataset and engineered features.
+
+---
+
 ## Key takeaways
 1. **Data quality > model complexity.**
 2. **Separate responsibilities:** loading, cleaning, validation, feature creation, splitting, and (later) preprocessing pipelines.
@@ -296,4 +404,6 @@ On **Day 30**: combine `ColumnTransformer` + `Pipeline` + `OneHotEncoder` + `Sta
 5. **Split before fitting anything learned.** Fit transformations on training data only; never tune or train on test data.
 6. **Stratify classification splits** and use `random_state` for reproducibility.
 7. **Respect data structure** — group related records, keep time-ordered data chronological.
-8. **Test and document** — unit tests for transformations; reports from real results.
+8. **Regression vs classification** — continuous target vs class; metrics and target differ per task.
+9. **Evaluate with the right lens** — MAE/RMSE for dollar error, R² for variance explained; baseline first, then improve.
+10. **Test and document** — unit tests for transformations; reports from real results.

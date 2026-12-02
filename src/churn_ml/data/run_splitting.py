@@ -5,7 +5,6 @@ import pandas as pd
 from churn_ml.data.splitting import split_dataset
 from churn_ml.features.engineering import create_customer_features
 
-
 ROOT_DIR = Path(__file__).resolve().parents[3]
 
 INPUT_PATH = ROOT_DIR / "data" / "interim" / "telco_customer_cleaned.csv"
