@@ -632,6 +632,543 @@ Cleaned Data → Feature Engineering → Select X/y → Stratified Train/Test Sp
 
 ---
 
+## Day 24 — Ensemble Learning
+
+**Core idea:** Combining multiple models improves stability and generalization compared to single models.
+
+### Learning objectives
+By the end of Day 24, you should be able to:
+1. Explain ensemble learning and why combining models can improve generalization.
+2. Distinguish bagging from boosting.
+3. Explain bootstrap sampling and feature randomness.
+4. Understand how Random Forest makes predictions.
+5. Explain Gradient Boosting at a conceptual level.
+6. Train and evaluate a Random Forest churn classifier.
+7. Compare Logistic Regression, Decision Tree, and Random Forest.
+8. Understand OOB evaluation and feature importance limitations.
+
+### What problem are we solving?
+Imagine a telecom company wants to identify customers likely to cancel subscriptions.
+
+A single decision tree might learn rules such as:
+- IF tenure < 12 months AND Contract = Month-to-month THEN predict churn
+
+But a single tree can be unstable — small changes in training data may produce a very different tree. This is called **high variance**. One tree may perform well on training data but poorly on unseen customers.
+
+Our objective is to combine multiple trees so the final prediction is more stable.
+
+### Ensemble learning
+Ensemble learning combines predictions from multiple models to produce a final prediction.
+
+**Single-model approach:**
+```text
+Customer data → Decision Tree → One prediction
+```
+
+**Ensemble approach:**
+```text
+Customer data → Tree 1 → Churn
+                   → Tree 2 → No churn
+                   → Tree 3 → Churn
+                   → Voting / aggregation → Final prediction: Churn
+```
+
+For classification, ensembles can use:
+- **Majority voting**: the most common predicted class wins.
+- **Probability averaging**: average probabilities from all models, then select a class using a threshold.
+
+Example:
+```text
+Tree	Probability of churn
+Tree 1	0.80
+Tree 2	0.65
+Tree 3	0.75
+Average	0.73
+```
+The ensemble estimates a 73% churn probability.
+
+### Bagging vs. boosting
+Two major ensemble techniques are bagging and boosting.
+
+#### 4.1 Bagging — Bootstrap Aggregating
+Bagging trains multiple models independently using different bootstrap samples of the training data.
+
+A bootstrap sample is created by randomly selecting observations **with replacement**.
+
+Suppose our training dataset contains 1,000 customers. Because sampling is performed with replacement:
+- A customer can appear multiple times in one sample.
+- Some customers will not appear in that sample.
+- Different trees receive different training samples.
+
+The models can be trained independently, making bagging suitable for **parallel execution**.
+
+**Main objective:** Reduce variance and improve prediction stability.
+
+#### 4.2 Boosting
+Boosting trains models **sequentially**. Each new model focuses on correcting mistakes or residual errors made by the existing ensemble.
+
+**Examples of boosting algorithms:**
+- AdaBoost
+- Gradient Boosting
+- XGBoost
+- LightGBM
+- CatBoost
+
+#### 4.3 Comparison
+| Property | Bagging | Boosting |
+|---|---|---|
+| Training | Independent | Sequential |
+| Main objective | Reduce variance | Reduce bias and improve predictive performance |
+| Data | Bootstrap samples | Reweighted observations or residual-driven updates |
+| Parallel training | Generally yes | Generally sequential |
+| Example | Random Forest | XGBoost |
+
+### 5. Random Forest
+Random Forest is an ensemble algorithm based on decision trees. It combines two techniques:
+
+1. **Bootstrap sampling:** each tree receives a different sample of training observations.
+2. **Random feature selection:** each tree considers a random subset of features when searching for a split.
+
+**Why random features?** If every tree always considers every feature, many trees may become very similar. Random feature selection encourages diversity between trees, and less-correlated trees generally produce a more effective ensemble.
+
+#### 5.1 How Random Forest works
+1. Select a bootstrap sample from the training data.
+2. Train a decision tree on that sample.
+3. At each split, consider a random subset of features.
+4. Repeat for many trees.
+5. Aggregate their predictions.
+
+**For classification:**
+\[
+\hat{y} = \operatorname{mode}(T_1(x), T_2(x), ..., T_n(x))
+\]
+
+**For probability estimation:**
+\[
+P(y=1 \mid x) = \frac{1}{n} \sum_{i=1}^{n} P_i(y=1 \mid x)
+\]
+
+Where \(n\) is the number of trees.
+
+#### 5.2 Important hyperparameters
+| Hyperparameter | Purpose |
+|---|---|
+| `n_estimators` | Number of trees |
+| `max_depth` | Maximum depth of each tree |
+| `min_samples_split` | Minimum observations needed to split a node |
+| `min_samples_leaf` | Minimum observations required in a leaf |
+| `max_features` | Features considered at each split |
+| `bootstrap` | Whether bootstrap sampling is enabled |
+| `class_weight` | Adjusts class importance |
+| `n_jobs` | Number of parallel CPU workers |
+| `random_state` | Makes results reproducible |
+
+**Example:**
+```python
+RandomForestClassifier(
+    n_estimators=200,
+    max_depth=10,
+    min_samples_split=10,
+    min_samples_leaf=5,
+    max_features="sqrt",
+    random_state=42,
+    n_jobs=-1,
+)
+```
+
+**Important trade-offs:**
+- More trees can improve stability but increase training/inference costs.
+- Deeper trees can capture complex relationships but may overfit.
+- Larger minimum leaf sizes constrain model complexity.
+- `max_features="sqrt"` is a common classification default.
+- `n_jobs=-1` allows scikit-learn to use available CPU cores.
+
+#### 5.3 Out-of-bag (OOB) evaluation
+Bootstrap sampling creates an interesting opportunity: for each tree, some training observations are not selected. These are called **out-of-bag (OOB)** observations for that tree.
+
+With a bootstrap sample of size \(n\), the probability a particular observation is never selected is approximately:
+\[
+\left(1 - \frac{1}{n}\right)^n \approx e^{-1} \approx 0.368
+\]
+
+Therefore, approximately 36.8% of unique observations are left out of each tree's bootstrap sample.
+
+Random Forest can use these excluded observations to estimate its out-of-bag score:
+```python
+RandomForestClassifier(
+    n_estimators=200,
+    bootstrap=True,
+    oob_score=True,
+    random_state=42,
+)
+```
+
+OOB evaluation provides an internal estimate of generalization performance without creating a separate validation split. However, it does not replace the final held-out test set.
+
+### 6. Gradient Boosting
+Random Forest is a **bagging** algorithm. Gradient Boosting is a **boosting** algorithm.
+
+The core idea is to build an additive model in stages:
+- Model 1 makes initial predictions.
+- Model 2 learns to improve the current predictions.
+- Model 3 improves the updated predictions.
+- The process continues until a stopping condition is reached.
+
+Conceptually:
+\[
+F_m(x) = F_{m-1}(x) + \eta h_m(x)
+\]
+
+Where:
+- \(F_m(x)\): updated ensemble prediction.
+- \(F_{m-1}(x)\): previous ensemble prediction.
+- \(h_m(x)\): new weak learner.
+- \(\eta\): learning rate. A smaller learning rate generally requires more boosting iterations.
+
+**Popular boosting implementations:**
+| Algorithm | Main characteristics |
+|---|---|
+| Gradient Boosting | Sequential additive trees |
+| XGBoost | Regularized, efficient gradient boosting |
+| LightGBM | Efficient gradient boosting, especially for large datasets |
+| CatBoost | Gradient boosting with strong categorical-feature support |
+
+For now, we will implement Random Forest. We'll study more advanced optimization and model comparisons later.
+
+### 7. Implementation — Random Forest churn classifier
+We will keep the same feature set used by our earlier baseline classifiers:
+
+```python
+FEATURES = [
+    "tenure",
+    "MonthlyCharges",
+    "service_count",
+]
+TARGET = "Churn"
+```
+
+We will also use the same `random_state=42`, stratification strategy, and missing-value handling as the previous lessons.
+
+#### 7.1 Project structure
+```text
+customer-churn-ml/
+├── src/
+│   └── churn_ml/
+│       ├── classification/
+│       │   ├── train.py
+│       │   ├── decision_tree.py
+│       │   └── random_forest.py
+│       ├── data/
+│       └── features/
+└── tests/
+    └── unit/
+        ├── test_classification.py
+        ├── test_decision_tree.py
+        └── test_random_forest.py
+```
+
+#### 7.2 Create `random_forest.py`
+File: `src/churn_ml/classification/random_forest.py`
+
+```python
+from pathlib import Path
+import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+)
+from sklearn.model_selection import train_test_split
+from churn_ml.features.engineering import create_customer_features
+
+ROOT_DIR = Path(__file__).resolve().parents[3]
+DATA_PATH = (
+    ROOT_DIR
+    / "data"
+    / "interim"
+    / "telco_customer_cleaned.csv"
+)
+
+FEATURES = [
+    "tenure",
+    "MonthlyCharges",
+    "service_count",
+]
+TARGET = "Churn"
+
+Run:
+uv run python -m churn_ml.classification.random_forest
+```
+
+#### 7.3 Understand the implementation
+- **n_estimators=200:** We train 200 trees. A reasonable starting point; you can later test 100, 200, and 500 trees to measure performance and computational cost.
+- **max_depth=10:** Constrains tree depth to reduce overfitting and keep the model manageable.
+- **min_samples_leaf=5:** Prevents leaves from representing very small groups of customers.
+- **oob_score=True:** Obtains an additional generalization estimate using out-of-bag observations.
+- **No class_weight="balanced" yet:** We want an initial baseline without changing the class weighting policy. Test balanced weighting as a separate experiment later.
+- **No scaling:** Random Forest uses tree-based splits; feature scaling is generally unnecessary.
+- **dropna:** Consistent with earlier baseline demonstrations, not the final production approach. Replace with a proper preprocessing pipeline in Day 30.
+
+### 8. Unit tests
+Create: `tests/unit/test_random_forest.py`
+
+Verify:
+- The model trains successfully.
+- Predictions contain valid classes.
+- Predicted probabilities are between 0 and 1.
+- Feature importances sum to approximately 1.
+- The model uses the expected number of trees.
+- OOB score is available and finite.
+
+```python
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+
+
+@pytest.fixture
+def sample_data():
+    X = pd.DataFrame(
+        {
+            "tenure": [
+                1,
+                2,
+                5,
+                8,
+                12,
+                15,
+                20,
+                24,
+                30,
+                36,
+                40,
+                48,
+                50,
+                55,
+                60,
+                65,
+            ],
+            "MonthlyCharges": [
+                80,
+                90,
+                75,
+                85,
+                70,
+                65,
+                60,
+                55,
+                50,
+                45,
+                40,
+                35,
+                30,
+                25,
+                20,
+                15,
+            ],
+            "service_count": [
+                1,
+                1,
+                2,
+                2,
+                3,
+                3,
+                4,
+                4,
+                5,
+                5,
+                6,
+                6,
+                7,
+                7,
+                8,
+                8,
+            ],
+        }
+    )
+    y = pd.Series(
+        [
+            1,
+            1,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ]
+    )
+    return X, y
+
+
+def test_random_forest_training(sample_data):
+    X, y = sample_data
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.20, random_state=42, stratify=y
+    )
+    model = RandomForestClassifier(
+        n_estimators=200, max_depth=10, random_state=42, oob_score=True
+    )
+    model.fit(X_train, y_train)
+    predictions = model.predict(X_test)
+    probabilities = model.predict_proba(X_test)[:, 1]
+
+    # Check predictions are valid classes
+    assert set(predictions.unique()).issubset({0, 1})
+    # Check probabilities are in [0, 1]
+    assert all(0 <= p <= 1 for p in probabilities)
+    # Check feature importances sum to ~1
+    total_importance = model.feature_importances_.sum()
+    assert abs(total_importance - 1.0) < 0.01
+    # Check OOB score is finite
+    assert np.isfinite(model.oob_score_)
+```
+
+**Run:**
+```bash
+uv run pytest tests/unit/test_random_forest.py
+uv run pytest
+uv run ruff check .
+uv run ruff format .
+```
+
+The small synthetic dataset is only for unit tests. The full churn dataset is used for model training.
+
+### 9. Compare the three classification models
+We now have three classification algorithms:
+
+| Model | Approach | Main strength | Main limitation |
+|---|---|---|---|
+| Logistic Regression | Linear model | Interpretable baseline | Limited nonlinear relationships |
+| Decision Tree | Single tree | Easy-to-understand rules | High variance |
+| Random Forest | Bagging of trees | More stable predictions | Less interpretable and more expensive |
+
+After running the three models, record their results:
+
+| Metric | Logistic Regression | Decision Tree | Random Forest |
+|---|---|---|---|
+| Training accuracy | Your result | Your result | Your result |
+| Test accuracy | Your result | Your result | Your result |
+| Precision | Your result | Your result | Your result |
+| Recall | Your result | Your result | Your result |
+| F1-score | Your result | Your result | Your result |
+
+**Do not assume Random Forest will always win.** The result depends on the dataset, features, hyperparameters, and evaluation method.
+
+Also compare training and test performance:
+- **High training and low test performance:** possible overfitting.
+- **Similar training and test performance:** potentially better generalization.
+- **Low performance on both:** possible underfitting or weak features.
+
+**Important:** We have not yet completed a systematic model-selection process. Day 27 and Day 28 will introduce more comprehensive evaluation metrics.
+
+### 10. Feature importance
+Random Forest provides feature importance:
+```python
+model.feature_importances_
+```
+
+**Example interpretation:**
+```text
+Feature	Importance
+tenure	0.50
+MonthlyCharges	0.30
+service_count	0.20
+```
+
+These numbers are illustrative, not actual results.
+
+**Feature importance limitations:**
+- It does not prove causation.
+- Correlated features can distort importance.
+- Impurity-based importance can favor certain types of features.
+
+Later, we will study permutation importance and SHAP for more reliable model interpretation.
+
+### 11. Architecture
+![Random Forest architecture diagram](placeholder-for-diagram)
+
+```mermaid
+graph LR
+    Raw Customer Dataset --> Data Cleaning --> Feature Engineering --> Train / Test Split --> Training Data --> Bootstrap Sampling --> Decision Tree 1 --> Prediction Aggregation --> Random Forest Model --> Evaluation Metrics --> Model Analysis
+    Training Data --> Bootstrap Sampling --> Decision Tree 2 --> Prediction Aggregation
+    Training Data --> Bootstrap Sampling --> Decision Tree N --> Prediction Aggregation
+```
+
+### 12. Practical exercises
+Complete these exercises before moving to Day 25.
+
+**Exercise 1 — Number of trees**
+Train three models: `n_estimators=50`, `n_estimators=100`, `n_estimators=300`. Compare training time, test accuracy, F1-score, and OOB score. Does increasing the number of trees always improve performance?
+
+**Exercise 2 — Tree depth**
+Test: `max_depth=3`, `max_depth=5`, `max_depth=10`, `max_depth=None`. Observe the difference between training and test performance.
+
+**Exercise 3 — Class imbalance**
+Compare: `class_weight=None` and `class_weight="balanced"`. Observe what happens to churn precision and recall.
+
+**Exercise 4 — Business interpretation**
+Suppose your model predicts a customer has a 75% probability of churning. Should the telecom company automatically offer a discount? Explain why a prediction is not the same as a business decision.
+
+### 13. Knowledge check
+**Day 24 assessment**
+0/5 answered
+
+1. What is the main objective of bagging?
+   - Reduce variance by combining independently trained models
+   - Train models sequentially to correct errors
+   - Remove all correlated features
+
+2. What makes Random Forest different from a collection of ordinary decision trees?
+   - It always uses linear regression
+   - It uses bootstrap sampling and random feature subsets
+   - It trains only one tree
+
+3. Approximately what proportion of observations are OOB for an individual bootstrap-trained tree?
+   - 10%
+   - 25%
+   - 36.8%
+
+4. How does boosting differ from bagging?
+   - Boosting trains learners sequentially to improve the ensemble
+   - Boosting always trains all learners independently
+   - Boosting does not use training data
+
+5. Does Random Forest generally require StandardScaler?
+   - Yes, always
+   - No, tree split decisions generally do not require feature scaling
+   - Only when there are more than 100 trees
+
+Check answers
+
+### 14. Day 24 completion checklist
+- [ ] Understand ensemble learning
+- [ ] Explain bagging and boosting
+- [ ] Understand bootstrap sampling
+- [ ] Explain Random Forest prediction aggregation
+- [ ] Understand OOB evaluation
+- [ ] Implement random_forest.py
+- [ ] Write Random Forest unit tests
+- [ ] Compare Logistic Regression, Decision Tree, and Random Forest
+- [ ] Complete practical exercises
+- [ ] Complete knowledge check
+
+---
+
 ## Key takeaways
 1. **Data quality > model complexity.**
 2. **Separate responsibilities:** loading, cleaning, validation, feature creation, splitting, and (later) preprocessing pipelines.
@@ -645,3 +1182,6 @@ Cleaned Data → Feature Engineering → Select X/y → Stratified Train/Test Sp
 10. **Classification: probability then threshold.** Accuracy misleads under imbalance — track precision, recall, F1; treat the threshold as business policy.
 11. **Decision trees trade interpretability for overfitting risk.** Constrain depth/leaf size and prune; judge by test performance, never training accuracy alone.
 12. **Test and document** — unit tests for transformations; reports from real results.
+13. **Ensemble methods improve stability:** Random Forest (bagging) combines bootstrap samples and random feature subsets; Gradient Boosting (boosting) trains sequentially to reduce bias.
+14. **Tree-based models generally do not require feature scaling** since split decisions depend on feature ordering, not magnitude.
+15. **OOB evaluation provides an internal generalization estimate** without needing a separate validation split, but does not replace the held-out test set.
