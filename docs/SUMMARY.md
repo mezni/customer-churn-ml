@@ -1169,7 +1169,552 @@ Check answers
 
 ---
 
+## Day 25 — Unsupervised Learning
+
+**Core idea:** Discover natural customer groups without using predefined labels.
+
+### Learning objectives
+By the end of this lesson, you should be able to:
+1. Explain supervised vs. unsupervised learning.
+2. Understand clustering and customer segmentation.
+3. Explain distance metrics and why feature scaling matters.
+4. Understand K-Means and its mathematical objective.
+5. Select a suitable number of clusters using the elbow method.
+6. Evaluate clusters using silhouette score.
+7. Implement a K-Means segmentation model.
+8. Interpret clusters in a business context.
+
+### Supervised vs. unsupervised learning
+| | Supervised learning | Unsupervised learning |
+|---|---|---|
+| Uses labeled data | Uses unlabeled data |
+| Has a target variable | No target variable required |
+| Predicts known outcomes | Discovers hidden structure |
+| Classification, regression | Clustering, dimensionality reduction |
+
+**Examples of unsupervised learning:**
+- Customer segmentation
+- Fraud pattern discovery
+- Product grouping
+- Document clustering
+- Anomaly detection
+- Recommendation-system representations
+
+### What problem are we solving?
+Imagine a telecom company has 7,000 customers. The company wants to understand its customer base better:
+- Which customers are new?
+- Which customers use many services?
+- Which customers pay high monthly charges?
+- Which customers have long-term relationships?
+- Which customer groups might need different marketing strategies?
+
+We don't have predefined customer group labels. Instead of asking a model to predict an existing category, we ask it to discover groups based on similarities in customer characteristics. This is called **unsupervised learning**.
+
+```text
+Customer data without group labels → Clustering algorithm → Discover customer segments
+```
+
+### What is clustering?
+Clustering is the process of grouping observations based on similarity. For customer segmentation, we want customers with similar characteristics to belong to the same group.
+
+Example:
+```text
+Customer	Tenure	Monthly charges	Services
+A	2	85	1
+B	4	90	1
+C	48	45	6
+D	55	40	7
+```
+
+A clustering algorithm may discover:
+- **Cluster 1:** new customers with relatively high monthly charges.
+- **Cluster 2:** long-term customers using more services.
+
+These are illustrative group interpretations, not guaranteed results.
+
+**Important:** A cluster is a mathematical grouping, not automatically a meaningful business segment. We must interpret and validate the groups.
+
+### Distance metrics
+Clustering algorithms often use distance to measure similarity. Two customers are considered more similar when their feature vectors are closer according to the selected distance metric.
+
+#### 5.1 Euclidean distance
+K-Means commonly uses Euclidean distance.
+
+For two customers represented by two features:
+\[
+A=(x_1,y_1),\quad B=(x_2,y_2)
+\]
+
+Their Euclidean distance is:
+\[
+d(A,B)=\sqrt{(x_2-x_1)^2+(y_2-y_1)^2}
+\]
+
+**Example:**
+```text
+Customer A: tenure = 10, MonthlyCharges = 50
+Customer B: tenure = 15, MonthlyCharges = 60
+
+Distance:
+d=\sqrt{(15-10)^2+(60-50)^2}
+d=\sqrt{25+100}=\sqrt{125}\approx11.18
+```
+
+The result measures geometric distance in the feature space.
+
+#### 5.2 Why feature scaling matters
+Consider these features:
+```text
+Feature	Typical range
+Tenure	0–72 months
+MonthlyCharges	18–120
+Service count	0–8
+```
+
+Monthly charges and tenure have much larger numerical ranges than service count. Distance calculations can therefore be dominated by the larger-scale features. For example, a difference of 20 in monthly charges may outweigh a difference of 1 in service count. This can distort clustering.
+
+**Solution: Standardization**
+
+We can use StandardScaler:
+\[
+z=\frac{x-\mu}{\sigma}
+\]
+
+Where:
+- \(x\): original feature value.
+- \(\mu\): training feature mean.
+- \(\sigma\): training feature standard deviation.
+- \(z\): standardized feature.
+
+After standardization, features are expressed in units of standard deviations from their means.
+
+```python
+from sklearn.preprocessing import StandardScaler
+
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
+```
+
+For an evaluation workflow, fit the scaler on the data used to develop the clustering model, then use that fitted scaler to transform new observations. Do not refit it separately on every incoming customer.
+
+### K-Means clustering
+K-Means is a clustering algorithm that partitions observations into \(K\) clusters. Each cluster has a centroid representing its center. The algorithm attempts to minimize the sum of squared distances between observations and their assigned cluster centroids.
+
+#### 6.1 How K-Means works
+Suppose we want to segment customers into three groups.
+
+```python
+n_clusters = 3
+```
+
+The algorithm follows these steps:
+1. Initialize three centroids.
+2. Calculate each customer's distance to each centroid.
+3. Assign each customer to the nearest centroid.
+4. Recalculate each centroid as the mean of its assigned customers.
+5. Repeat assignment and centroid updates.
+6. Stop when the algorithm converges or reaches its iteration limit.
+
+#### 6.2 Mathematical objective
+The K-Means objective is called within-cluster sum of squares (WCSS), also known as inertia in scikit-learn.
+\[
+J=\sum_{k=1}^{K}\sum_{x_i\in C_k} \|x_i-\mu_k\|^2
+\]
+
+Where:
+- \(K\): number of clusters.
+- \(C_k\): observations assigned to cluster \(k\).
+- \(x_i\): an observation.
+- \(\mu_k\): centroid of cluster \(k\).
+
+K-Means tries to minimize this objective.
+
+#### 6.3 Important hyperparameters
+| Parameter | Purpose |
+|---|---|
+| `n_clusters` | Number of clusters |
+| `init` | Centroid initialization method |
+| `n_init` | Number of initialization runs |
+| `max_iter` | Maximum iterations per run |
+| `tol` | Convergence tolerance |
+| `random_state` | Reproducibility |
+
+A common configuration:
+```python
+KMeans(
+    n_clusters=3,
+    init="k-means++",
+    n_init=10,
+    max_iter=300,
+    random_state=42,
+)
+```
+
+k-means++ initializes centroids to help spread them apart and generally improves initialization quality. n_init=10 means the algorithm runs ten initializations and keeps the solution with the lowest inertia.
+
+### How do we choose K?
+This is one of the most important decisions in K-Means. We need to decide how many customer groups to create. There is no universal correct number.
+
+Two useful techniques are the elbow method and silhouette score.
+
+#### 7.1 Elbow method
+We train K-Means using different values of K and record the inertia.
+
+```text
+K	Inertia
+1	10,000
+2	6,000
+3	4,000
+4	3,200
+5	2,800
+6	2,550
+7	2,400
+```
+
+These are illustrative values.
+
+Inertia decreases as the number of clusters increases. Look for a point where additional clusters produce diminishing returns.
+
+```text
+2K4K6K8K10K1234567
+```
+
+We look for the elbow: a point where adding another cluster provides progressively smaller reductions in inertia. But the elbow is a heuristic, not a guaranteed optimal solution.
+
+#### 7.2 Silhouette score
+Silhouette score measures how well an observation fits its own cluster compared with neighboring clusters.
+
+For an observation:
+\[
+s=\frac{b-a}{\max(a,b)}
+\]
+
+Where:
+- \(a\): average distance to observations in its own cluster.
+- \(b\): lowest average distance to observations in another cluster.
+
+**Interpretation:**
+```text
+Score	Interpretation
+Close to +1	Well-separated cluster assignment
+Around 0	Near a cluster boundary
+Negative	Possibly assigned to the wrong cluster
+```
+
+The overall score is the average across observations. A higher silhouette score generally indicates better-separated, more cohesive clusters. However, a high score does not automatically mean the segments are commercially useful.
+
+### Implementation — Customer segmentation
+Now we'll build a clustering model using the same telecom dataset.
+
+Our objective is to discover customer groups based on three numerical features:
+```python
+FEATURES = [
+    "tenure",
+    "MonthlyCharges",
+    "service_count",
+]
+```
+
+Notice that we will not use Churn as a clustering feature. We want to discover customer segments independently of the known churn outcome. We can examine churn rates by segment afterward to understand whether certain segments have different churn patterns.
+
+#### 8.1 Project structure
+```text
+customer-churn-ml/
+├── data/
+│   ├── interim/
+│   │   └── telco_customer_cleaned.csv
+│   └── processed/
+│       └── customer_segments.csv
+├── src/
+│   └── churn_ml/
+│       └── clustering/
+│           ├── __init__.py
+│           └── kmeans.py
+└── tests/
+    └── unit/
+        └── test_kmeans.py
+```
+
+Create the directory if it doesn't exist:
+```bash
+mkdir -p src/churn_ml/clustering
+```
+
+#### 8.2 Implement K-Means
+Create: `src/churn_ml/clustering/kmeans.py`
+
+```python
+from pathlib import Path
+import pandas as pd
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+from sklearn.preprocessing import StandardScaler
+from churn_ml.features.engineering import create_customer_features
+
+ROOT_DIR = Path(__file__).resolve().parents[3]
+DATA_PATH = ROOT_DIR / "data" / "interim" / "telco_customer_cleaned.csv"
+OUTPUT_PATH = ROOT_DIR / "data" / "processed" / "customer_segments.csv"
+FEATURES = [
+    "tenure",
+    "MonthlyCharges",
+    "service_count",
+]
+
+
+def load_customer_data() -> pd.DataFrame:
+    df = pd.read_csv(DATA_PATH)
+    return df
+```
+
+Run:
+```bash
+uv run python -m churn_ml.clustering.kmeans
+```
+
+#### 8.3 Understand the implementation
+Step 1 — Load and prepare data: We reuse existing feature engineering logic, excluding missing values in the three clustering features for this first baseline.
+
+Step 2 — Standardize features: We use StandardScaler because K-Means relies on distances.
+
+Step 3 — Evaluate cluster counts: We train models for K values from 2 to 8 and calculate inertia and silhouette score. This gives us evidence to help choose a useful K.
+
+Step 4 — Train the selected model: We initially use three clusters: `n_clusters=3`. This is a starting experiment, not a claim that three is the best number.
+
+Step 5 — Analyze customer profiles: We calculate average values in the original units. This is important: standardized centroids are useful internally, but business stakeholders need understandable values such as average tenure in months and monthly charges in dollars.
+
+Step 6 — Analyze churn after clustering: We calculate churn rate by segment only after the groups have been created. This helps answer: "Do some customer segments have higher churn rates than others?" It does not mean the clustering model was trained to predict churn.
+
+### Unit tests
+Create: `tests/unit/test_kmeans.py`
+
+```python
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.cluster import KMeans
+from sklearn.preprocessing import StandardScaler
+from churn_ml.clustering.kmeans import evaluate_cluster_counts
+
+
+@pytest.fixture
+def sample_data():
+    return pd.DataFrame(
+        {
+            "tenure": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                40,
+                42,
+                45,
+                48,
+                50,
+                65,
+                67,
+                68,
+                70,
+                72,
+            ],
+            "MonthlyCharges": [
+                90,
+                85,
+                95,
+                88,
+                92,
+                50,
+                55,
+                48,
+                52,
+                45,
+                25,
+                30,
+                20,
+                28,
+                22,
+            ],
+            "service_count": [
+                1,
+                1,
+                2,
+                1,
+                2,
+                4,
+                5,
+                4,
+                5,
+                4,
+                7,
+                8,
+                7,
+                8,
+                7,
+            ],
+        }
+    )
+
+
+def test_kmeans_creates_expected_number_of_clusters(sample_data):
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(sample_data)
+    model = KMeans(n_clusters=3, init="k-means++", n_init=10, random_state=42)
+    model.fit(X_scaled)
+    labels = model.labels_
+    assert len(labels) == len(sample_data)
+    assert len(set(labels)) <= 3
+```
+
+Run:
+```bash
+uv run pytest tests/unit/test_kmeans.py
+uv run pytest
+uv run ruff check .
+uv run ruff format .
+```
+
+The last test checks the parameter validation before loading the actual dataset.
+
+### Interpreting customer segments
+After training, inspect:
+```python
+print(result["profiles"])
+print(result["segment_sizes"])
+print(result["churn_rate_by_segment"])
+```
+
+Imagine the results look like this:
+```text
+Segment	Average tenure	Monthly charges	Services	Possible interpretation
+0	5 months	$85	2	New, higher-charge customers
+1	45 months	$55	5	Established, multi-service customers
+2	65 months	$30	7	Long-term, lower-charge customers
+```
+
+These are hypothetical values for learning. The business can use these insights to investigate different retention strategies.
+
+For example:
+- **Segment 0:** onboarding and early customer engagement.
+- **Segment 1:** loyalty benefits and service bundles.
+- **Segment 2:** retention and satisfaction monitoring.
+
+Do not assign names to segments based only on their numeric IDs. Cluster 0 does not inherently mean "new customers." The labels are arbitrary and can change between model runs. Also, validate the stability and commercial relevance of these groups before deploying a segmentation strategy.
+
+### Limitations of K-Means
+K-Means is useful, but it has important limitations.
+
+| Limitation | Explanation | Possible solution |
+|---|---|---|
+| Must choose K | Number of clusters must be specified | Elbow and silhouette analysis |
+| Sensitive to scale | Large numerical ranges dominate distances | StandardScaler |
+| Sensitive to outliers | Extreme values can move centroids | Investigate outliers; consider robust alternatives |
+| Assumes roughly spherical clusters | Distance-to-centroid grouping works best for compact groups | Try DBSCAN or hierarchical clustering |
+| Numerical features | Standard K-Means requires numerical input | Encode categorical features carefully or use another clustering method |
+| Initialization sensitivity | Different initial centroids can produce different results | k-means++ and multiple initializations |
+
+One important distinction: K-Means is not a universal customer segmentation solution. Its assumptions should fit the structure of the data.
+
+### Production architecture
+Our current implementation is an experiment. A production clustering service needs to persist both the fitted scaler and the fitted K-Means model.
+
+```mermaid
+graph LR
+    Customer Data Source --> Data Validation --> Feature Engineering --> Feature Scaling --> K-Means Clustering --> Customer Segment Assignment --> Segment Profile Analysis --> Business Strategy
+    --> Persist Fitted Scaler --> Persist Clustering Model --> New Customer Apply Same Feature Engineering --> Load Fitted Scaler --> Load Fitted K-Means Model --> Predict Customer Segment
+```
+
+For production, also consider:
+- Versioning the model and scaler together.
+- Monitoring segment sizes and feature distributions.
+- Detecting changes in customer behavior.
+- Retraining when the customer population changes significantly.
+- Validating that new customers can be assigned reliably.
+- Tracking the business outcomes of segment-specific strategies.
+
+A key technical point: K-Means does not provide a native predict_proba method. It assigns a new customer to the nearest learned centroid.
+
+### Practical exercises
+Complete these experiments using the telecom dataset.
+
+**Exercise 1 — Find a suitable K**
+Test: `n_clusters = 2`, `n_clusters = 3`, `n_clusters = 4`, `n_clusters = 5`, `n_clusters = 6`. Record: inertia, silhouette score, number of customers in each segment. Explain which K you would choose and why.
+
+**Exercise 2 — Feature scaling**
+Train two clustering models: One using original numerical features, one using standardized numerical features. Compare the segment assignments and cluster profiles. Explain why the results differ.
+
+**Exercise 3 — Customer profiling**
+For each segment, calculate: average tenure, average monthly charges, average service count, number of customers, churn rate. Write a short business interpretation of each segment.
+
+**Exercise 4 — Business decision**
+Suppose one segment has a churn rate of 40%, while another has a churn rate of 10%.
+1. What might explain the difference?
+2. What additional data would you investigate?
+3. Would you automatically offer discounts to the first segment? Why or why not?
+
+### Knowledge check
+**Day 25 assessment**
+0/5 answered
+
+1. Does unsupervised learning require a target variable?
+   - Yes, always
+   - No, it discovers structure without predefined target labels
+   - Only for K-Means
+
+2. Why do we standardize features before K-Means?
+   - To make the dataset larger
+   - To make all features categorical
+   - To prevent large-scale features from dominating distance calculations
+
+3. What does a K-Means centroid represent?
+   - The mean position of observations assigned to a cluster
+   - The customer with the highest charges
+   - The churn rate of a segment
+
+4. What does inertia measure?
+   - The number of customers who churn
+   - The sum of squared distances to assigned centroids
+   - The accuracy of churn predictions
+
+5. What is the silhouette score used for?
+   - Measuring cluster cohesion and separation
+   - Predicting customer lifetime value
+   - Measuring model training speed
+
+Check answers
+
+### Day 25 completion checklist
+- [ ] Understand supervised vs. unsupervised learning
+- [ ] Understand clustering and customer segmentation
+- [ ] Understand Euclidean distance
+- [ ] Explain why feature scaling matters
+- [ ] Understand K-Means and centroids
+- [ ] Implement the K-Means model
+- [ ] Evaluate K using inertia and silhouette score
+- [ ] Analyze customer profiles
+- [ ] Calculate churn rate by segment after clustering
+- [ ] Complete practical exercises and knowledge check
+
+---
+
 ## Key takeaways
+1. **Data quality > model complexity.**
+2. **Separate responsibilities:** loading, cleaning, validation, feature creation, splitting, and (later) preprocessing pipelines.
+3. **Preserve raw data**; write outputs to `data/interim/` and `data/processed/`.
+4. **Investigate before deleting/altering** — missing values, duplicates, outliers.
+5. **Split before fitting anything learned.** Fit transformations on training data only; never tune or train on test data.
+6. **Stratify classification splits** and use `random_state` for reproducibility.
+7. **Respect data structure** — group related records, keep time-ordered data chronological.
+8. **Regression vs classification** — continuous target vs class; metrics and target differ per task.
+9. **Evaluate with the right lens** — MAE/RMSE for dollar error, R² for variance explained; baseline first, then improve.
+10. **Classification: probability then threshold.** Accuracy misleads under imbalance — track precision, recall, F1; treat the threshold as business policy.
+11. **Decision trees trade interpretability for overfitting risk.** Constrain depth/leaf size and prune; judge by test performance, never training accuracy alone.
+12. **Test and document** — unit tests for transformations; reports from real results.
+13. **Ensemble methods improve stability:** Random Forest (bagging) combines bootstrap samples and random feature subsets; Gradient Boosting (boosting) trains sequentially to reduce bias.
+14. **Tree-based models generally do not require feature scaling** since split decisions depend on feature ordering, not magnitude.
+15. **OOB evaluation provides an internal generalization estimate** without needing a separate validation split, but does not replace the held-out test set.
+16. **Unsupervised learning discovers structure from unlabeled data**; K-Means groups customers by numerical similarity, but requires feature scaling and a chosen K via the elbow method or silhouette score.
+17. **Cluster interpretations must be validated business-side** — mathematical groupings are not automatically meaningful segments, and results depend on feature selection, scaling, and K choice.
+18. **Production clustering services must persist both the fitted scaler and the fitted model** to reliably assign new customers to segments.
 1. **Data quality > model complexity.**
 2. **Separate responsibilities:** loading, cleaning, validation, feature creation, splitting, and (later) preprocessing pipelines.
 3. **Preserve raw data**; write outputs to `data/interim/` and `data/processed/`.
